@@ -1,10 +1,10 @@
 # Generated/maintained input for the ComfyUI Flatpak Python dependency module.
-# Source: upstream/ComfyUI/requirements.txt at 73c9bad4d21e7addbe1d13bc92eee0f1431b017d (v0.37.0)
+# Source: upstream/ComfyUI/requirements.txt at 81ede5430d11d1b4020e8bf0d84fbf990896696e (v0.49.0)
 # Plus full extension support requirements.
 
-comfyui-frontend-package==1.52.7
-comfyui-workflow-templates==0.11.66
-comfyui-embedded-docs==0.5.12
+comfyui-frontend-package==1.61.21
+comfyui-workflow-templates==0.11.135
+comfyui-embedded-docs==0.5.20
 torch
 torchsde
 torchvision
@@ -18,16 +18,16 @@ safetensors>=0.4.2
 aiohttp>=3.11.8
 yarl>=1.18.0
 pyyaml
-Pillow
+Pillow>=10.1.0
 scipy
 tqdm
 psutil
 alembic
 SQLAlchemy>=2.0.0
 filelock
-av>=17.0.0
-comfy-kitchen==0.2.35
-comfy-aimdo==0.5.5
+av>=17.1.0
+comfy-kitchen==0.2.44
+comfy-aimdo==0.6.2
 requests
 simpleeval>=1.0.0
 blake3
@@ -39,7 +39,7 @@ PyOpenGL>=3.1.8
 comfy-angle
 
 # ComfyUI manager_requirements.txt for current upstream ComfyUI.
-comfyui_manager==4.2.2
+comfyui_manager==4.6
 
 # Ensure in-sandbox extension dependency installation tools exist.
 pip

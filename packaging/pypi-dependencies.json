@@ -7,13 +7,13 @@
             "name": "python3-comfyui-frontend-package",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui-frontend-package==1.52.7\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui-frontend-package==1.61.21\" --no-build-isolation"
             ],
             "sources": [
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/a8/1e/835f8b0396645a28266a87eeda6392f461a2ef87391cbf729ef9a7ae5d75/comfyui_frontend_package-1.52.7-py3-none-any.whl",
-                    "sha256": "3aa5624fa5085f8461d31b7eb88a42ed69a0e783a35bec1c2a33b90fc7660950",
+                    "url": "https://files.pythonhosted.org/packages/6b/86/f9d88c4b94415b391f142571ed960ee48ac16fecce476542e84df16ab9c3/comfyui_frontend_package-1.61.21-py3-none-any.whl",
+                    "sha256": "1f5da5e18e4786fb09af453ea9224981744943834eb8ab42281ee7df81fccd2c",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-frontend-package",
@@ -26,13 +26,13 @@
             "name": "python3-comfyui-workflow-templates",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui-workflow-templates==0.11.66\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui-workflow-templates==0.11.135\" --no-build-isolation"
             ],
             "sources": [
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/f3/40/437f91c26e198dfc4bcad70efec1a91d79068dd78ed76fc57130c08b650d/comfyui_workflow_templates-0.11.66-py3-none-any.whl",
-                    "sha256": "2af993e84bb5a89e66ba84697540cf215093023c4a0c004ff4cc2be0237a198e",
+                    "url": "https://files.pythonhosted.org/packages/2c/da/a354e5e72efe267f536ab3b1b2a7f2032fea30b182d60e2d30297fff2323/comfyui_workflow_templates-0.11.135-py3-none-any.whl",
+                    "sha256": "1c71a67dd55dcfe558cbfa4042436215959d358c432b553fa6f42b2d433e7861",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-workflow-templates",
@@ -41,8 +41,8 @@
                 },
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/b7/eb/e6236ad859a7db133e02d51f79711626f88863b6f165cba77f3a6b5afa48/comfyui_workflow_templates_core-0.3.357-py3-none-any.whl",
-                    "sha256": "fa8daef2665a1d8594bef53a58ffbc47a0788fc3bbd8b68b4a6ad6c62b1b4033",
+                    "url": "https://files.pythonhosted.org/packages/1d/ac/17a731edfd2b723b5006bb4cc2700d24421c31e9a4a35f6671527c16d105/comfyui_workflow_templates_core-0.3.425-py3-none-any.whl",
+                    "sha256": "cb2a27ead6a995c49ed2af70a139f9637a30b67d42d38127d7062e3113858137",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-workflow-templates-core",
@@ -51,8 +51,8 @@
                 },
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/c7/c6/9fa43666d27e4a33243cd24721e94bf978649a7ea7d8d0b9eb498cc0da3e/comfyui_workflow_templates_json-0.1.92-py3-none-any.whl",
-                    "sha256": "680dd90525faeeb41dbcd6724c6006513d607b7c3a418ab173fa850c83dc91b1",
+                    "url": "https://files.pythonhosted.org/packages/f8/0f/69f85bfc111debc07e4c1609b2c77f9efe7d07365cadb0541c4107283cae/comfyui_workflow_templates_json-0.1.160-py3-none-any.whl",
+                    "sha256": "7d7f71780bc6e68652e46b3ae946b96c497e5542a49c12277bc9b2e1dd817e0b",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-workflow-templates-json",
@@ -71,8 +71,8 @@
                 },
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/b2/a5/d091abf1e0e0c81debc29337be3308d3bbbaf477ef223aeee9e46454c264/comfyui_workflow_templates_media_assets_01-0.1.47-py3-none-any.whl",
-                    "sha256": "81aff8aa9f911d86d8ba8aecd8c0d580d66809ff42e4a51d680a908fafed883d",
+                    "url": "https://files.pythonhosted.org/packages/7c/4c/39858b7dd6036fae44e15baf6eb5e55671291d25b9e0931bc0956ce12055/comfyui_workflow_templates_media_assets_01-0.1.48-py3-none-any.whl",
+                    "sha256": "7733ed12867e95e6b8b39be20bcc73579c28e97e5a44086ffb977cc2c1c78c43",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-workflow-templates-media-assets-01",
@@ -116,8 +116,18 @@
                         "name": "comfyui-workflow-templates-media-assets-02",
                         "packagetype": "bdist_wheel"
                     },
-                    "url": "https://files.pythonhosted.org/packages/cf/8e/17af57c9e3cb120e43fc19dff9a34b357c8ae6eb23e08785d7d697afc9d3/comfyui_workflow_templates_media_assets_02-0.1.3-py3-none-any.whl",
-                    "sha256": "8592c036f60b4f18075f1773dbe3d391cfc967f7dcf7b4143ec46fc92eb0af7a"
+                    "url": "https://files.pythonhosted.org/packages/7c/da/c18abf0dfe84a295395b394fbf5d022a0a6ecb6509405162b38688353337/comfyui_workflow_templates_media_assets_02-0.1.36-py3-none-any.whl",
+                    "sha256": "2ddacdd76e2adec35c0a5c3b4aa009e827bd6892b2f3e8a61d28e2a9874f08c8"
+                },
+                {
+                    "type": "file",
+                    "url": "https://files.pythonhosted.org/packages/80/3f/87b4dbecba1cb472eef96bbec61964842ae67b1be997ab9457668edd2ec0/comfyui_workflow_templates_media_assets_03-0.1.16-py3-none-any.whl",
+                    "sha256": "e736411e473c5746f0f2be116b582c6063d58dff75cac173777ae8ddf69360c6",
+                    "x-checker-data": {
+                        "type": "pypi",
+                        "name": "comfyui-workflow-templates-media-assets-03",
+                        "packagetype": "bdist_wheel"
+                    }
                 }
             ]
         },
@@ -125,13 +135,13 @@
             "name": "python3-comfyui-embedded-docs",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui-embedded-docs==0.5.12\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui-embedded-docs==0.5.20\" --no-build-isolation"
             ],
             "sources": [
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/ba/13/b57fb0de3eb1bcef0b6e26444ab357a8d6a18d859d58245c4a6307ca82e3/comfyui_embedded_docs-0.5.12-py3-none-any.whl",
-                    "sha256": "90429d8d17ea5d85f9de00bcc25cd4e2bc614aa3d6c03ccebf32aec65b107a80",
+                    "url": "https://files.pythonhosted.org/packages/34/f4/a02982f526e0bda0ac595370623b328a1c9b8273175ab78dfa749a1f1f5e/comfyui_embedded_docs-0.5.20-py3-none-any.whl",
+                    "sha256": "b1fbcb84144874aeb69253f5d0e2e2d5aa15f999c6808f5ae7bd0c11d2c70436",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-embedded-docs",
@@ -2036,7 +2046,7 @@
             "name": "python3-Pillow",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"Pillow\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"Pillow>=10.1.0\" --no-build-isolation"
             ],
             "sources": [
                 {
@@ -2256,7 +2266,7 @@
             "name": "python3-av",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"av>=17.0.0\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"av>=17.1.0\" --no-build-isolation"
             ],
             "sources": [
                 {
@@ -2278,13 +2288,13 @@
             "name": "python3-comfy-kitchen",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfy-kitchen==0.2.35\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfy-kitchen==0.2.44\" --no-build-isolation"
             ],
             "sources": [
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/8b/c5/13b976741bc3b35f3a7fcded995c5a774dccfe69aee0e792a0381378777c/comfy_kitchen-0.2.35-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-                    "sha256": "9c59e898101d2657f967910acf6abc6f772d76b945da86c5fda5f7d817d1cda1",
+                    "url": "https://files.pythonhosted.org/packages/5d/57/aac799a68e0943af503aa544905a340081192e6d8620e6e1f2662559d181/comfy_kitchen-0.2.44-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+                    "sha256": "13ea0b225527ff71e8c277c8552f6f14f0036363ed8f5854e3d19c03359e5115",
                     "only-arches": [
                         "x86_64"
                     ],
@@ -2300,13 +2310,13 @@
             "name": "python3-comfy-aimdo",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfy-aimdo==0.5.5\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfy-aimdo==0.6.2\" --no-build-isolation"
             ],
             "sources": [
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/5d/18/807dd84d80469c9620928429911b9ff04c699e8b47204423a8804ac3f09d/comfy_aimdo-0.5.5-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-                    "sha256": "7a4dc76831273a2f837f67cf49c9e507e778b19aff17e6ef8a34a6e9694fd86a",
+                    "url": "https://files.pythonhosted.org/packages/f8/8f/8cd7192a2ae66d20e88288a35ac097565e8a206140c88af8dbf9bcd0a651/comfy_aimdo-0.6.2-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+                    "sha256": "57a56b334c269f9caada16317d464654b961f8f0b3d5e3216c30041f824d8829",
                     "only-arches": [
                         "x86_64"
                     ],
@@ -3416,7 +3426,7 @@
             "name": "python3-comfyui_manager",
             "buildsystem": "simple",
             "build-commands": [
-                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui_manager==4.2.2\" --no-build-isolation"
+                "pip3 install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} \"comfyui_manager==4.6\" --no-build-isolation"
             ],
             "sources": [
                 {
@@ -3494,8 +3504,8 @@
                 },
                 {
                     "type": "file",
-                    "url": "https://files.pythonhosted.org/packages/2c/21/ff7464c4ea1bc53741280d2b26046c2c9e8ba742e096a971aff2f83da1bb/comfyui_manager-4.2.2-py3-none-any.whl",
-                    "sha256": "9b0331e5b84483b406260480b92ad91dbd8473cae6e2262127e8c11577ce0473",
+                    "url": "https://files.pythonhosted.org/packages/26/ee/75cec8a98abb2dbe8d45743506d0778e0e0adaec18c680f7f0e331040524/comfyui_manager-4.6-py3-none-any.whl",
+                    "sha256": "708f48b12e09b26ea43513901078885e3fb13f55e1f972c9ec1510f39da70f80",
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "comfyui-manager",
@@ -3876,6 +3886,19 @@
                     "x-checker-data": {
                         "type": "pypi",
                         "name": "uv",
+                        "packagetype": "bdist_wheel"
+                    }
+                },
+                {
+                    "type": "file",
+                    "url": "https://files.pythonhosted.org/packages/c2/7a/ffdbadce8c01cdb2f7a7b45386eb391aa6c6bf29c0c31e17856b0ad3137f/nh3-0.3.8-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+                    "sha256": "3e97326a8c7b537b5583aad483f249d7c8d0398fbf7b61a995fc508ffdc0d2ee",
+                    "only-arches": [
+                        "x86_64"
+                    ],
+                    "x-checker-data": {
+                        "type": "pypi",
+                        "name": "nh3",
                         "packagetype": "bdist_wheel"
                     }
                 }

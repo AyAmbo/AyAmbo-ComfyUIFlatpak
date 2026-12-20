@@ -1,0 +1,25 @@
+# Sourced by the launcher and the extension tools after profile selection.
+case "$PROFILE_SAFE" in
+  .|..) echo "Unsafe profile name" >&2; exit 2 ;;
+esac
+if [[ "$PROFILE_SAFE" == default && "$PROFILE" != default ]]; then
+  echo "Refusing a profile name that maps to the default profile." >&2
+  exit 2
+fi
+COMFY_ROOT=/app/share/comfyui
+COMFY_SLOT=
+if [ -x /app/bin/comfyui-update ] && [ "${COMFYUI_FLATPAK_BUNDLED:-0}" != 1 ]; then
+  COMFY_SLOT="$(/app/bin/comfyui-update --profile="$PROFILE_SAFE" path)"
+fi
+
+# Limit --user to installs. PIP_USER=1 also hides bundled torch from Manager's pip list.
+unset PYTHONNOUSERSITE PIP_USER
+export PIP_CONFIG_FILE=/app/share/comfyui-flatpak/pip.conf
+export PYTHONUSERBASE="$PY_USER_BASE"
+export PATH="$PYTHONUSERBASE/bin:/app/bin:$PATH"
+if [ -n "$COMFY_SLOT" ]; then
+  COMFY_ROOT="$COMFY_SLOT/core"
+  export PATH="$COMFY_SLOT/env/bin:$PATH"
+fi
+export COMFYUI_PATH="$COMFY_ROOT"
+export PYTHONPATH="$COMFY_ROOT${PYTHONPATH:+:$PYTHONPATH}"

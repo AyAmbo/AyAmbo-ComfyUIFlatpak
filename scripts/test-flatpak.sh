@@ -11,17 +11,31 @@ case "$PROFILE" in
     exit 2
     ;;
 esac
-RUN=(flatpak run "--env=COMFYUI_FLATPAK_PROFILE=$PROFILE")
+RUN=(flatpak run "--env=COMFYUI_FLATPAK_PROFILE=$PROFILE" --env=COMFYUI_FLATPAK_BUNDLED=1)
 echo "Test profile: $PROFILE (retained for inspection)"
 
 echo "== Python/GPU/import test =="
 "${RUN[@]}" --command=sh "$APP_ID" -lc 'export PYTHONUSERBASE="$XDG_DATA_HOME/python-profiles/$COMFYUI_FLATPAK_PROFILE"; export PYTHONPATH=/app/share/comfyui; python3 - <<'"'"'PY'"'"'
 import sys
+import importlib.metadata as metadata
+from pathlib import Path
+from packaging.requirements import Requirement
 import comfyui_version
 import torch
 print("python", sys.version)
 print("ComfyUI", comfyui_version.__version__)
-assert comfyui_version.__version__ == "0.37.0"
+assert comfyui_version.__version__ == "0.49.0"
+root = Path("/app/share/comfyui")
+assert not (root / ".git").exists(), "Do not ship an updatable Manager checkout"
+for filename in ("requirements.txt", "manager_requirements.txt"):
+    for line in (root / filename).read_text().splitlines():
+        spec = line.partition("#")[0].strip()
+        if not spec:
+            continue
+        req = Requirement(spec)
+        if not req.marker or req.marker.evaluate():
+            assert req.specifier.contains(metadata.version(req.name), prereleases=True), spec
+print("Bundled core and Manager requirements verified")
 print("torch", torch.__version__)
 print("cuda available", torch.cuda.is_available())
 assert torch.cuda.is_available(), "CUDA is required by this GPU smoke test"
@@ -42,6 +56,9 @@ PY
 echo "== tool availability =="
 "${RUN[@]}" --command=sh "$APP_ID" -c 'git --version && comfyui-pip --version && comfyui-uv --version'
 
+echo "== fresh updater settings =="
+"${RUN[@]}" --command=comfyui-update "$APP_ID" status
+
 echo "== Triton CUDA JIT test (fresh profile cache) =="
 "${RUN[@]}" --filesystem="$PWD:ro" --env=CC=/app/bin/comfyui-flatpak-cc --command=sh "$APP_ID" -c '
 export PYTHONUSERBASE="$XDG_DATA_HOME/python-profiles/$COMFYUI_FLATPAK_PROFILE"
@@ -60,5 +77,5 @@ echo "== quick ComfyUI CPU test =="
 "${RUN[@]}" "$APP_ID" --cpu --quick-test-for-ci
 
 echo "For HTTP/API/image-graph testing, start this profile on an unused port:"
-echo "flatpak run $APP_ID --profile $PROFILE --port 8189"
+echo "flatpak run --env=COMFYUI_FLATPAK_BUNDLED=1 $APP_ID --profile $PROFILE --port 8189"
 echo "python3 scripts/api-smoke-test.py --url http://127.0.0.1:8189"

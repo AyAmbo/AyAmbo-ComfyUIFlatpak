@@ -13,10 +13,8 @@ else
 fi
 PY_USER_BASE="${COMFYUI_FLATPAK_PY_USER_BASE:-$DEFAULT_PY_USER_BASE}"
 
+source "$(dirname "$0")/comfyui-flatpak-env"
 mkdir -p "$PY_USER_BASE" "$CACHE_HOME/uv"
-export PYTHONUSERBASE="$PY_USER_BASE"
-export PATH="$PYTHONUSERBASE/bin:/app/bin:$PATH"
-export PYTHONPATH="/app/share/comfyui${PYTHONPATH:+:$PYTHONPATH}"
 export UV_CACHE_DIR="$CACHE_HOME/uv"
 
 if [ "${1:-}" = "pip" ]; then

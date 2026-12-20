@@ -9,6 +9,7 @@
     <p>ComfyUI is a powerful node-based interface and execution engine for AI image, video, audio, and model workflows.</p>
     <p>This is an unofficial community Flatpak package. It is not affiliated with or endorsed by ComfyUI or Comfy Org.</p>
     <p>This Flatpak packages ComfyUI with NVIDIA-focused GPU support, ComfyUI-Manager, git, pip, and uv so custom nodes can be installed into a sandboxed user extension layer.</p>
+    <p>Use Manage ComfyUI updates to check for a stable release, install it once or enable automatic updates for a profile. Automatic updates are off by default.</p>
     <p>Model weights are not bundled. Place models under the app data model folders or configure extra model paths.</p>
   </description>
   <launchable type="desktop-id">io.github.AyAmbo.ComfyUIFlatpak.desktop</launchable>
@@ -16,9 +17,15 @@
   <url type="vcs-browser">https://github.com/Comfy-Org/ComfyUI</url>
   <provides>
     <binary>comfyui-flatpak</binary>
+    <binary>comfyui-update</binary>
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.49.0" date="2026-12-19">
+      <description>
+        <p>Bundle ComfyUI 0.49.0 and Manager 4.6. Add manual and optional automatic updates with separate asset catalogs for rollback.</p>
+      </description>
+    </release>
     <release version="0.37.0" date="2026-09-21">
       <description>
         <p>Update ComfyUI to 0.37.0 with its matching workflow templates, documentation, kitchen and aimdo packages.</p>

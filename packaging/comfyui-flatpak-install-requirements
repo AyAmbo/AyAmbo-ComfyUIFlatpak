@@ -10,7 +10,6 @@ esac
 [ "$#" -eq 0 ] || { echo "Unexpected arguments" >&2; exit 2; }
 FAILURES=0
 
-COMFY_ROOT=/app/share/comfyui
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 PROFILE="${COMFYUI_FLATPAK_PROFILE:-default}"
@@ -28,11 +27,8 @@ PY_USER_BASE="${COMFYUI_FLATPAK_PY_USER_BASE:-$DEFAULT_PY_USER_BASE}"
 STATE_DIR="$DATA_ROOT/user/__flatpak_requirements"
 CUSTOM_NODES_DIR="${COMFYUI_FLATPAK_CUSTOM_NODES_DIR:-$DATA_ROOT/custom_nodes}"
 
+source "$(dirname "$0")/comfyui-flatpak-env"
 mkdir -p "$PY_USER_BASE" "$CACHE_HOME/pip" "$STATE_DIR"
-export PYTHONUSERBASE="$PY_USER_BASE"
-export PATH="$PYTHONUSERBASE/bin:/app/bin:$PATH"
-export PYTHONPATH="$COMFY_ROOT${PYTHONPATH:+:$PYTHONPATH}"
-export PIP_USER=1
 export PIP_REQUIRE_VIRTUALENV=false
 export PIP_CACHE_DIR="$CACHE_HOME/pip"
 
@@ -52,7 +48,9 @@ python3 - <<'PY' > "$PIN_FILE"
 import importlib.metadata as md
 for name in [
     'torch', 'torchvision', 'torchaudio', 'torchsde',
-    'transformers', 'safetensors', 'numpy', 'Pillow',
+    'transformers', 'safetensors', 'numpy', 'Pillow', 'triton',
+    'comfy-aimdo', 'comfy-kitchen', 'comfyui-manager', 'comfyui-frontend-package',
+    'comfyui-workflow-templates', 'comfyui-embedded-docs',
 ]:
     try:
         print(f"{name}=={md.version(name)}")
@@ -60,7 +58,15 @@ for name in [
         pass
 PY
 
-while IFS= read -r req; do
+scanner="$(dirname "$0")/validate-update.py"
+if [ ! -f "$scanner" ]; then
+  scanner=/app/share/comfyui-flatpak/validate-update.py
+fi
+# A failed scanner must not look like a successful run with zero requirements.
+list="$(mktemp "$STATE_DIR/requirements.XXXXXXXX")"
+trap 'rm -f -- "$list"' EXIT
+python3 -I "$scanner" --list-requirements "$CUSTOM_NODES_DIR" > "$list"
+while IFS= read -r -d '' req; do
   [ -f "$req" ] || continue
   if [ -L "$req" ]; then
     echo "[ComfyUI Flatpak] Refusing symlink requirement file: $req" >&2
@@ -70,7 +76,8 @@ while IFS= read -r req; do
   rel="${req#$CUSTOM_NODES_DIR/}"
   marker_name="$(printf '%s' "$rel" | sha256sum | awk '{print $1}')"
   marker="$STATE_DIR/$marker_name.sha256"
-  hash="$(sha256sum "$req" | awk '{print $1}')"
+  # A dependency previously supplied by the core may be absent after a switch.
+  hash="$({ sha256sum "$req"; printf '%s\n' "$COMFY_ROOT"; } | sha256sum | awk '{print $1}')"
   if [ "$RETRY_ALL" = 0 ] && [ -f "$marker" ] && [ "$(cat "$marker" 2>/dev/null || true)" = "$hash" ]; then
     echo "[ComfyUI Flatpak] Requirements unchanged: $rel"
     continue
@@ -89,20 +96,5 @@ while IFS= read -r req; do
     echo "[ComfyUI Flatpak] WARNING: Failed to install requirements: $rel" >&2
     echo "[ComfyUI Flatpak] You can retry manually with: flatpak run --command=comfyui-pip io.github.AyAmbo.ComfyUIFlatpak install -r '$req'" >&2
   fi
-done < <(python3 - "$CUSTOM_NODES_DIR" "$STATE_DIR" <<'PY'
-import os, sys
-root, state = sys.argv[1:3]
-skip_dirs = {'.git', '__pycache__', '.cache', 'venv', '.venv', 'env'}
-for dirpath, dirnames, filenames in os.walk(root):
-    dirnames[:] = [d for d in dirnames if d not in skip_dirs]
-    rel_depth = os.path.relpath(dirpath, root).count(os.sep)
-    if rel_depth > 3:
-        dirnames[:] = []
-        continue
-    for filename in filenames:
-        lower = filename.lower()
-        if lower == 'requirements.txt' or (lower.startswith('requirements') and lower.endswith('.txt')):
-            print(os.path.join(dirpath, filename))
-PY
-)
+done < "$list"
 exit "$FAILURES"

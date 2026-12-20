@@ -47,11 +47,19 @@ modules:
     sources:
       - type: git
         url: https://github.com/Comfy-Org/ComfyUI.git
-        commit: 73c9bad4d21e7addbe1d13bc92eee0f1431b017d
+        commit: 81ede5430d11d1b4020e8bf0d84fbf990896696e
       - type: file
         path: packaging/comfyui-flatpak-launcher
       - type: file
+        path: packaging/comfyui-flatpak-env
+      - type: file
+        path: packaging/comfyui-flatpak-update
+      - type: file
+        path: packaging/validate-update.py
+      - type: file
         path: packaging/comfyui-flatpak-pip
+      - type: file
+        path: packaging/comfyui-flatpak-pip.conf
       - type: file
         path: packaging/comfyui-flatpak-uv
       - type: file
@@ -69,8 +77,14 @@ modules:
     build-commands:
       - mkdir -p /app/share/comfyui
       - cp -a . /app/share/comfyui
+      # Manager must not treat the immutable core as an updatable checkout.
+      - rm -rf /app/share/comfyui/.git
       - install -Dm755 comfyui-flatpak-launcher /app/bin/comfyui-flatpak
+      - install -Dm644 comfyui-flatpak-env /app/bin/comfyui-flatpak-env
+      - install -Dm755 comfyui-flatpak-update /app/bin/comfyui-update
+      - install -Dm644 validate-update.py /app/share/comfyui-flatpak/validate-update.py
       - install -Dm755 comfyui-flatpak-pip /app/bin/comfyui-pip
+      - install -Dm644 comfyui-flatpak-pip.conf /app/share/comfyui-flatpak/pip.conf
       - install -Dm755 comfyui-flatpak-uv /app/bin/comfyui-uv
       - install -Dm755 comfyui-flatpak-install-requirements /app/bin/comfyui-install-requirements
       - install -Dm755 comfyui-flatpak-repair /app/bin/comfyui-repair

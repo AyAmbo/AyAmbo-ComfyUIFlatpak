@@ -30,8 +30,9 @@ def child_name(name):
 
 
 def profile_paths(profile):
-    profile = re.sub(r'[^A-Za-z0-9_.-]', '_', profile).strip('_') or 'default'
-    if profile in ('.', '..'):
+    raw = profile
+    profile = re.sub(rb'[^A-Za-z0-9_.-]', b'_', os.fsencode(raw)).strip(b'_').decode()
+    if profile in ('', '.', '..') or (profile == 'default' and raw != 'default'):
         raise RepairError('Unsafe profile name')
     home_value = os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))
     if not home_value or not Path(home_value).is_absolute():

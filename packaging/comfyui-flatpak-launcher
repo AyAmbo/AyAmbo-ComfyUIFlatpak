@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-COMFY_ROOT=/app/share/comfyui
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 CACHE_BASE="${XDG_CACHE_HOME:-$HOME/.cache}"
@@ -31,8 +30,16 @@ done
 set -- "${PASSTHROUGH_ARGS[@]}"
 
 PROFILE_SAFE="$(printf '%s' "$PROFILE" | tr -c 'A-Za-z0-9_.-' '_' | sed 's/^_*//; s/_*$//')"
-if [ -z "$PROFILE_SAFE" ]; then
-  PROFILE_SAFE=default
+if [[ -z "$PROFILE_SAFE" || ( "$PROFILE_SAFE" == default && "$PROFILE" != default ) ]]; then
+  echo "Choose a profile name with letters or numbers, or use default." >&2
+  exit 2
+fi
+case "$PROFILE_SAFE" in
+  .|..) echo "Unsafe profile name" >&2; exit 2 ;;
+esac
+
+if [[ "${1:-}" == --updates ]]; then
+  exec /app/bin/comfyui-update --profile="$PROFILE_SAFE" menu
 fi
 
 if [ "$PROFILE_SAFE" = "default" ]; then
@@ -47,10 +54,29 @@ else
   PY_USER_BASE="$DATA_HOME/python-profiles/$PROFILE_SAFE"
 fi
 
+# The profile's saved opt-in is the only way to enable automatic updates.
+# A launch override can skip a check without changing that preference.
+SKIP_UPDATE=0
+CUSTOM_DATABASE=0
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h|--version|--quick-test-for-ci|--list-feature-flags|--offline) SKIP_UPDATE=1 ;;
+    --database-url|--database-url=*) CUSTOM_DATABASE=1; SKIP_UPDATE=1 ;;
+  esac
+done
+if [ "$CUSTOM_DATABASE" == 0 ]; then
+  # Preserve the prior Flatpak's catalog locally, even with updates off.
+  BUNDLED_DATABASE="$(/app/bin/comfyui-update --profile="$PROFILE_SAFE" init)"
+fi
+if [[ "$SKIP_UPDATE" == 0 && "${COMFYUI_FLATPAK_AUTO_UPDATE:-}" != 0 &&
+      "${COMFYUI_FLATPAK_BUNDLED:-0}" != 1 && -f "$DATA_HOME/comfyui-flatpak-updates/$PROFILE_SAFE/state.json" ]]; then
+  /app/bin/comfyui-update --profile="$PROFILE_SAFE" auto || echo "Automatic update unavailable, continuing." >&2
+fi
+
 # Shared lock permits multiple app ports, but excludes explicit profile maintenance.
 # Keep fd 9 open across exec so the lock lives as long as this ComfyUI process.
 mkdir -p "$DATA_ROOT"
-exec 9>"$DATA_ROOT/.flatpak-profile.lock"
+exec 9>>"$DATA_ROOT/.flatpak-profile.lock"
 if ! flock -sn 9; then
   echo "This profile is being maintained. Retry after maintenance finishes." >&2
   exit 1
@@ -141,10 +167,16 @@ comfyui_flatpak:
 EOF
 fi
 
-export PYTHONUSERBASE="$PY_USER_BASE"
-export PATH="$PYTHONUSERBASE/bin:/app/bin:$PATH"
-export PYTHONPATH="$COMFY_ROOT${PYTHONPATH:+:$PYTHONPATH}"
-export PIP_USER=1
+source /app/bin/comfyui-flatpak-env
+DATABASE="custom (--database-url)"
+DATABASE_ARGS=()
+if [ "$CUSTOM_DATABASE" == 0 ]; then
+  DATABASE="$BUNDLED_DATABASE"
+  if [ -n "$COMFY_SLOT" ]; then
+    DATABASE="$COMFY_SLOT/comfyui.db"
+  fi
+  DATABASE_ARGS=(--database-url "sqlite:///$DATABASE")
+fi
 export PIP_REQUIRE_VIRTUALENV=false
 export PIP_CACHE_DIR="$CACHE_BASE/pip"
 export UV_CACHE_DIR="$CACHE_BASE/uv"
@@ -157,7 +189,6 @@ export HUGGINGFACE_HUB_CACHE="${HUGGINGFACE_HUB_CACHE:-$HF_HOME/hub}"
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-$HF_HOME/transformers}"
 export TORCH_HOME="${TORCH_HOME:-$CACHE_BASE/torch}"
 export CUDA_CACHE_PATH="${CUDA_CACHE_PATH:-$CACHE_BASE/nv/ComputeCache}"
-export COMFYUI_PATH="$COMFY_ROOT"
 export COMFYUI_FOLDERS_BASE_PATH="$DATA_ROOT"
 export HF_HUB_DISABLE_TELEMETRY=1
 export DO_NOT_TRACK=1
@@ -167,7 +198,7 @@ export NVIDIA_DRIVER_CAPABILITIES="${NVIDIA_DRIVER_CAPABILITIES:-compute,utility
 # ComfyUI-Manager can use uv for pip operations, but uv currently targets the
 # immutable system prefix for commands like `uv pip install package` unless extra
 # flags are supplied by the caller. Keep uv available for users/extensions, while
-# making Manager default to pip so PIP_USER/PYTHONUSERBASE route installs into
+# making Manager default to pip so pip.conf and PYTHONUSERBASE route installs into
 # the writable Flatpak data layer.
 MANAGER_CONFIG="$DATA_ROOT/user/__manager/config.ini"
 if [ ! -f "$MANAGER_CONFIG" ]; then
@@ -199,11 +230,13 @@ fi
 cd "$DATA_ROOT"
 
 echo "ComfyUI Flatpak"
-echo "  URL:        http://127.0.0.1:8188"
+echo "  Updates:    flatpak run io.github.AyAmbo.ComfyUIFlatpak --profile $PROFILE_SAFE --updates"
 echo "  Data:       $DATA_ROOT"
 echo "  Models:     $DATA_ROOT/models"
 echo "  Extensions: $DATA_ROOT/custom_nodes"
 echo "  Profile:    $PROFILE_SAFE"
+echo "  Core:       $COMFY_ROOT"
+echo "  Database:   $DATABASE"
 echo "  Python user packages: $PYTHONUSERBASE"
 echo
 
@@ -212,5 +245,5 @@ exec python3 "$COMFY_ROOT/main.py" \
   --base-directory "$DATA_ROOT" \
   --temp-directory "$CACHE_ROOT" \
   --extra-model-paths-config "$CONFIG_ROOT/extra_model_paths.yaml" \
-  --database-url "sqlite:///$DATA_ROOT/user/comfyui.db" \
+  "${DATABASE_ARGS[@]}" \
   "$@"

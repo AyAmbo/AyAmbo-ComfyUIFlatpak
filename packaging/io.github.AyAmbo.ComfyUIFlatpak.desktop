@@ -7,3 +7,8 @@ Icon=io.github.AyAmbo.ComfyUIFlatpak
 Terminal=true
 Categories=Graphics;2DGraphics;
 StartupNotify=false
+Actions=Updates;
+
+[Desktop Action Updates]
+Name=Manage ComfyUI updates
+Exec=comfyui-flatpak --updates

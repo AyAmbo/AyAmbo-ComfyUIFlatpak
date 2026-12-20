@@ -1,0 +1,557 @@
+#!/usr/bin/python3 -I
+"""Manage stable ComfyUI releases inside one Flatpak profile."""
+import argparse
+import contextlib
+import fcntl
+import http.client
+import importlib.metadata as metadata
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
+
+BASE = Path('/app/share/comfyui')
+API = 'https://api.github.com/repos/Comfy-Org/ComfyUI'
+ORIGIN = 'https://github.com/Comfy-Org/ComfyUI.git'
+INTERVAL = 24 * 60 * 60
+BUNDLED = 'bundled'
+SLOT = re.compile('[0-9a-f]{32}')
+
+
+class UpdateError(Exception):
+    pass
+
+
+UPDATE_ERRORS = (OSError, ValueError, KeyError, TypeError, http.client.HTTPException,
+                 sqlite3.Error, subprocess.SubprocessError, UpdateError)
+
+
+def notice(message):
+    print(f'[ComfyUI update] {message}', file=sys.stderr, flush=True)
+
+
+def safe(path):
+    if not path.is_absolute() or path == Path('/') or path.resolve() != path:
+        raise UpdateError(f'Unsafe update path: {path}')
+    return path
+
+
+def atomic_json(path, value):
+    safe(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode='w', delete=False) as f:
+        try:
+            json.dump(value, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(f.name, path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+    fd = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def core_version(core):
+    match = re.search(r'''^__version__\s*=\s*["'](\d+\.\d+\.\d+)["']''',
+                      (core / 'comfyui_version.py').read_text(), re.M)
+    if not match:
+        raise UpdateError('Cannot identify the ComfyUI version')
+    return match[1]
+
+
+def github(resource):
+    request = urllib.request.Request(API + resource, headers={
+        'Accept': 'application/vnd.github+json', 'User-Agent': 'AyAmbo-ComfyUIFlatpak-updater'})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            if not response.url.startswith(API + '/'):
+                raise UpdateError('Unexpected release metadata origin')
+            return response.read(2_000_000).decode()
+    except urllib.error.HTTPError as error:
+        if error.code == 429 or (error.code == 403 and error.headers.get('X-RateLimit-Remaining') == '0'):
+            reset = error.headers.get('X-RateLimit-Reset', '')
+            when = time.strftime('after %H:%M:%S UTC', time.gmtime(int(reset))) if reset.isdigit() else 'later'
+            raise UpdateError(f'GitHub release check limit reached. Try again {when}.') from None
+        raise
+
+
+def latest_release():
+    release = json.loads(github('/releases/latest'))
+    tag = release['tag_name']
+    if (release['draft'] is not False or release['prerelease'] is not False
+            or release.get('immutable') is not True or not re.fullmatch(r'v\d+\.\d+\.\d+', tag)):
+        raise UpdateError('Expected an immutable stable release from Comfy-Org')
+    return tag[1:]
+
+
+def is_upgrade(latest, current):
+    return Version(latest) > max(Version(current), Version(core_version(BASE)))
+
+
+def protected(name):
+    return (name.startswith(('nvidia-', 'cuda-', 'torch', 'triton'))
+            or name in {'pip', 'setuptools', 'packaging', 'uv', 'ziglang'})
+
+
+def resolve_wheels(report):
+    lines = []
+    for package in report['install']:
+        name = canonicalize_name(package['metadata']['name'])
+        info = package['download_info']
+        url = info['url']
+        parsed = urllib.parse.urlsplit(url)
+        digest = info['archive_info']['hashes']['sha256']
+        if (protected(name) or package['is_yanked'] or package['is_direct']
+                or parsed.scheme != 'https' or parsed.netloc != 'files.pythonhosted.org'
+                or not parsed.path.endswith('.whl') or parsed.query or parsed.fragment
+                or re.search(r'\s', url) or not re.fullmatch('[a-f0-9]{64}', digest)):
+            raise UpdateError(f'Unsupported wheel or base runtime change: {name}')
+        if name in ('comfy-kitchen', 'comfy-aimdo') and not re.search(r'manylinux[^/]*x86_64\.whl$', parsed.path):
+            raise UpdateError(f'Missing native Linux wheel for {name}')
+        lines.append(f'{url} --hash=sha256:{digest}\n')
+    return lines
+
+
+def copy_database(source, target):
+    safe(source)
+    if not source.exists():
+        return
+    with (contextlib.closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as src,
+          contextlib.closing(sqlite3.connect(target)) as dst):
+        # Include committed WAL pages, even if the previous server exited abruptly.
+        deadline = time.monotonic() + 120
+
+        def progress(status, remaining, total):
+            if status != sqlite3.SQLITE_DONE and time.monotonic() > deadline:
+                raise UpdateError('Catalog snapshot timed out. Close other database clients and retry.')
+
+        src.backup(dst, pages=512, progress=progress)
+        if dst.execute('PRAGMA quick_check').fetchone() != ('ok',):
+            raise UpdateError('The copied catalog failed SQLite validation')
+
+
+def install(slot, version, packages, data, database):
+    """Build in the final path. Venv scripts contain absolute interpreter paths."""
+    core, venv = slot / 'core', slot / 'env'
+    python = venv / 'bin/python'
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'PIP_', 'GIT_', 'VIRTUAL_ENV'))}
+    env.update(PATH='/app/bin:/usr/bin', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null',
+               GIT_TERMINAL_PROMPT='0', PIP_CONFIG_FILE=os.devnull, PYTHONNOUSERSITE='1')
+
+    def run(*cmd, timeout=180):
+        result = subprocess.run(cmd, cwd=slot, env=env, timeout=timeout,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode:
+            detail = result.stdout.decode(errors='replace').strip()[-2000:]
+            raise UpdateError(detail or f'{Path(cmd[0]).name} exited with status {result.returncode}')
+        return result.stdout
+
+    notice(f'Fetching ComfyUI {version}')
+    run('/app/bin/git', 'init', '-q', core)
+    git = ['/app/bin/git', '-C', core, '-c', 'core.hooksPath=/dev/null']
+    # The release API already verified the immutable tag. Resolve the fetched
+    # tag locally so updating needs only one GitHub API request.
+    run(*git, 'fetch', '-q', '--no-tags', '--depth=1', ORIGIN, 'refs/tags/v' + version)
+    commit = run(*git, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}').decode().strip()
+    if not re.fullmatch('[0-9a-f]{40}', commit):
+        raise UpdateError('Invalid release commit')
+    run(*git, 'checkout', '-q', '--detach', commit)
+    if core_version(core) != version:
+        raise UpdateError('Downloaded version does not match the release')
+    # Prevent Manager from changing a validated checkout in place.
+    shutil.rmtree(core / '.git')
+    run(sys.executable, '-I', '-m', 'venv', '--without-pip', '--system-site-packages', venv)
+
+    requirements = []
+    for filename in ('requirements.txt', 'manager_requirements.txt'):
+        for line in (core / filename).read_text().splitlines():
+            spec = line.split('#', 1)[0].strip()
+            if spec:
+                req = Requirement(spec)
+                if req.url:
+                    raise UpdateError(f'Unsupported direct dependency: {req.name}')
+                requirements.append(str(req))
+    # Both /app and /usr can provide a package. Match Python's first hit.
+    pins = {}
+    for dist in metadata.distributions():
+        name = canonicalize_name(dist.name)
+        if protected(name):
+            pins.setdefault(name, dist.version)
+    (slot / 'constraints.txt').write_text(''.join(f'{k}=={v}\n' for k, v in sorted(pins.items())))
+    (slot / 'requirements.txt').write_text('\n'.join(requirements) + '\n')
+    pip = [python, '-I', '-m', 'pip', '--isolated', '--disable-pip-version-check']
+    install_args = [*pip, 'install', '--only-binary=:all:', '--index-url=https://pypi.org/simple',
+                    '--timeout=30', '--retries=2', '--progress-bar=off']
+    notice('Resolving core and Manager dependencies against the bundled GPU stack')
+    run(*install_args, '--quiet', '--dry-run', '--report', 'plan.json', '-c', 'constraints.txt',
+        '-r', 'requirements.txt', timeout=600)
+    wheels = resolve_wheels(json.loads((slot / 'plan.json').read_text()))
+    (slot / 'wheels.txt').write_text(''.join(wheels))
+    if wheels:
+        notice(f'Installing {len(wheels)} verified wheels in a new environment')
+        run(*install_args, '--quiet', '--no-index', '--no-deps', '--require-hashes', '-r', 'wheels.txt', timeout=1200)
+    run(*pip, 'check')
+
+    notice('Checking the selected profile, native libraries and a private copy of the asset catalog')
+    copy_database(database, slot / 'comfyui.db')
+    env.pop('PYTHONNOUSERSITE')
+    env.update(PYTHONPATH=str(core), COMFYUI_PATH=str(core), PYTHONUSERBASE=str(packages),
+               PIP_CONFIG_FILE='/app/share/comfyui-flatpak/pip.conf', PIP_NO_INDEX='1',
+               UV_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1',
+               DO_NOT_TRACK='1', CC='/app/bin/comfyui-flatpak-cc')
+    run(python, '-m', 'pip', 'check')
+    run(python, '/app/share/comfyui-flatpak/validate-update.py', slot, data)
+    with tempfile.TemporaryDirectory(dir=slot) as temp:
+        probe = Path(temp)
+        for folder in ('custom_nodes', 'models', 'input', 'output', 'temp'):
+            (probe / folder).mkdir()
+        manager = probe / 'user/__manager'
+        manager.mkdir(parents=True)
+        (manager / 'config.ini').write_text('[default]\nuse_uv = False\nnetwork_mode = offline\n')
+        env['COMFYUI_FOLDERS_BASE_PATH'] = temp
+        with (slot / 'validation.log').open('w') as log:
+            result = subprocess.run(
+                [python, core / 'main.py', '--cpu', '--enable-manager', '--enable-assets',
+                 '--disable-all-custom-nodes', '--quick-test-for-ci', '--disable-auto-launch',
+                 '--base-directory', temp, '--user-directory', probe / 'user',
+                 '--database-url', 'sqlite:///' + str(probe / 'user/comfyui.db')],
+                env=env, cwd=temp, stdout=log, stderr=subprocess.STDOUT, timeout=180)
+        text = (slot / 'validation.log').read_text(errors='replace')
+        if (result.returncode or 'Failed to initialize database' in text or 'IMPORT FAILED' in text
+                or 'Traceback (most recent call last)' in text):
+            raise UpdateError('ComfyUI validation failed:\n' + text[-2000:])
+    with contextlib.closing(sqlite3.connect((slot / 'comfyui.db').as_uri() + '?mode=ro', uri=True)) as db:
+        if not db.execute('SELECT version_num FROM alembic_version').fetchone():
+            raise UpdateError('Missing database revision')
+        if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
+            raise UpdateError('Database integrity check failed after migration')
+    atomic_json(slot / 'release.json', dict(version=version, commit=commit, base=core_version(BASE)))
+
+
+class Profile:
+    def __init__(self, name):
+        # Match the launcher's byte-wise tr so a CLI action uses the same profile.
+        self.name = re.sub(rb'[^A-Za-z0-9_.-]', b'_', os.fsencode(name)).strip(b'_').decode()
+        if self.name in ('', '.', '..') or (self.name == 'default' and name != 'default'):
+            raise UpdateError('Unsafe profile name')
+        home = safe(Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share'))
+        if self.name == 'default':
+            self.data, self.packages = home / 'ComfyUI', home / 'python'
+        else:
+            self.data = home / 'ComfyUI-profiles' / self.name
+            self.packages = home / 'python-profiles' / self.name
+        safe(self.data)
+        self.root = safe(home / 'comfyui-flatpak-updates' / self.name)
+        self.file = safe(self.root / 'state.json')
+
+    @contextlib.contextmanager
+    def lock(self):
+        self.data.mkdir(parents=True, exist_ok=True)
+        fd = os.open(safe(self.data / '.flatpak-profile.lock'), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(fd)
+
+    def read(self):
+        state = dict(active=BUNDLED, previous=None, automatic=False, checked=0, last_error=None)
+        if self.file.exists():
+            saved = json.loads(self.file.read_text())
+            if (not isinstance(saved, dict) or type(saved.get('automatic', False)) is not bool
+                    or type(saved.get('checked')) is not int):
+                raise UpdateError('Invalid update state')
+            # The prototype saved enabled=True even without user consent.
+            # Keep its active release and database, but require an explicit opt-in.
+            saved.pop('enabled', None)
+            for key in ('active', 'previous'):
+                if saved[key] != BUNDLED and not (key == 'previous' and saved[key] is None):
+                    self.slot(saved[key])
+            state.update(saved)
+        return state
+
+    def slot(self, key):
+        if not isinstance(key, str) or not SLOT.fullmatch(key):
+            raise UpdateError('Invalid managed version identifier')
+        return safe(self.root / 'versions' / key)
+
+    def bundled_database(self, version):
+        if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+            raise UpdateError('Invalid bundled database version')
+        return safe(self.root / 'bundled' / version / 'comfyui.db')
+
+    def database(self, key):
+        return self.bundled_database(core_version(BASE)) if key == BUNDLED else self.slot(key) / 'comfyui.db'
+
+    def initialize(self):
+        """Under the maintenance lock, copy a catalog before changing Flatpak bases."""
+        state = self.read()
+        version = core_version(BASE)
+        if state.get('base') == version:
+            return state
+        target = self.bundled_database(version)
+        previous = state.get('base')
+        source = self.bundled_database(previous) if previous else self.data / 'user/comfyui.db'
+        if state['active'] != BUNDLED:
+            # A prototype profile may have a newer catalog than user/comfyui.db.
+            slot = self.slot(state['active'])
+            info = json.loads(safe(slot / 'release.json').read_text())
+            previous = info['version']
+            source = safe(slot / 'comfyui.db')
+            if not source.is_file():
+                raise UpdateError('Missing active catalog. Restore it before switching Flatpak versions.')
+        if previous and Version(previous) > Version(version) and not target.exists():
+            raise UpdateError(f'Cannot open a newer {previous} catalog with {version}.')
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if source.exists() and not target.exists():
+            notice(f'Copying the asset catalog for bundled ComfyUI {version}. Keeping the original.')
+            with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+                copy = Path(temp) / 'comfyui.db'
+                copy_database(source, copy)
+                os.replace(copy, target)
+        state.update(base=version, active=BUNDLED, previous=None, checked=0, last_error=None)
+        atomic_json(self.file, state)
+        return state
+
+    def release(self, key):
+        if key == BUNDLED:
+            return dict(version=core_version(BASE), source=BUNDLED)
+        slot = self.slot(key)
+        info = json.loads(safe(slot / 'release.json').read_text())
+        if (info['base'] != core_version(BASE) or not (slot / 'env/bin/python').is_file()
+                or not safe(slot / 'core/main.py').is_file() or not safe(self.database(key)).is_file()
+                or not safe(slot / 'env/pyvenv.cfg').is_file()
+                or core_version(slot / 'core') != info['version']):
+            raise UpdateError('Incomplete or incompatible managed release')
+        return info
+
+    def selected(self, state):
+        for key in (state['active'], state['previous'], BUNDLED):
+            if key is not None:
+                try:
+                    self.release(key)
+                    return key
+                except (UpdateError, OSError, ValueError, KeyError) as error:
+                    notice(f'Skipping unavailable version {key}: {error}')
+        raise UpdateError('No usable ComfyUI release')
+
+    def collect(self, state):
+        # Only retire updater-owned directories. Never discard historical catalogs.
+        root = safe(self.root / 'versions')
+        if not root.is_dir():
+            return
+        for path in root.iterdir():
+            if (not SLOT.fullmatch(path.name) or path.name in (state['active'], state['previous'])
+                    or path.is_symlink() or not (path / '.managed').is_file()):
+                continue
+            if (path / 'release.json').is_file():
+                archive = safe(self.root / 'history' / path.name)
+                archive.parent.mkdir(parents=True, exist_ok=True)
+                path.rename(archive)
+                for name in ('env', 'core'):
+                    if (archive / name).is_dir():
+                        shutil.rmtree(archive / name)
+            else:
+                shutil.rmtree(path)
+
+    def describe(self, check=False):
+        state = self.read()
+        active = self.selected(state)
+        info = dict(profile=self.name, bundled=core_version(BASE), active=self.release(active),
+                    database=str(self.database(active)), automatic=state['automatic'],
+                    last_check=state['checked'], last_error=state['last_error'], previous=state['previous'])
+        if state['previous'] and state['previous'] != BUNDLED:
+            try:
+                info['previous'] = self.release(state['previous'])['version']
+            except (UpdateError, OSError, ValueError, KeyError):
+                info['previous'] = 'unavailable'
+        if check:
+            info['latest'] = latest_release()
+            info['update_available'] = is_upgrade(info['latest'], info['active']['version'])
+        return info
+
+    def run(self, command):
+        if command in ('status', 'check'):
+            print(json.dumps(self.describe(check=command == 'check'), indent=2))
+        elif command == 'path':
+            active = self.selected(self.read())
+            if active != BUNDLED:
+                print(self.slot(active))
+        elif command == 'init':
+            target = self.database(BUNDLED)
+            try:
+                ready = self.read().get('base') == core_version(BASE)
+            except (UpdateError, KeyError, ValueError, TypeError):
+                # The path selector will use the bundled code. Preserve the
+                # damaged state for recovery and never overwrite a database.
+                if not target.is_file():
+                    raise
+                ready = True
+                notice('Invalid update state. Opening the existing bundled catalog.')
+            if not ready:
+                with self.lock():
+                    self.initialize()
+            print(target)
+        elif command == 'menu':
+            self.menu()
+        elif command == 'auto' and not self.read()['automatic']:
+            return  # Do not even create a lock file for an opted-out profile.
+        else:
+            with self.lock():
+                self.change(command)
+
+    def menu(self):
+        # Never hold the maintenance lock while waiting for the user.
+        while True:
+            info = self.describe()
+            switch = 'disable' if info['automatic'] else 'enable'
+            print(f"\nComfyUI {info['active']['version']}   |   Profile {self.name}"
+                  f"   |   Automatic updates {'on' if info['automatic'] else 'off'}")
+            print('  1  Check for updates without installing')
+            print('  2  Install the latest stable release now')
+            print(f'  3  {switch.capitalize()} automatic updates on launch (at most once a day)')
+            if info['previous'] and info['previous'] != 'unavailable':
+                print(f"  4  Switch to the previous version ({info['previous']}) and pause updates")
+            print('  Q  Close')
+            try:
+                choice = input('Choose an action [Q] ').strip().lower()
+                if choice in ('q', ''):
+                    return
+                if choice == '1':
+                    result = self.describe(check=True)
+                    print(f"Latest stable release is {result['latest']}. "
+                          + ('Update available.' if result['update_available'] else 'Already up to date.'))
+                elif choice == '2':
+                    print('Downloads can be several hundred MB. Your automatic update setting will stay unchanged.')
+                    if input('Install the latest stable release? [y/N] ').strip().lower() in ('y', 'yes'):
+                        self.run('apply')
+                elif choice == '3':
+                    self.run(switch)
+                elif choice == '4' and info['previous'] and info['previous'] != 'unavailable':
+                    if input('Switch versions and reopen the previous catalog? [y/N] ').strip().lower() in ('y', 'yes'):
+                        self.run('rollback')
+                else:
+                    print('Select one of the listed actions.')
+            except EOFError:
+                return
+            except BlockingIOError:
+                notice('Close this profile before making changes.')
+            except UPDATE_ERRORS as error:
+                notice(f'Update command failed: {error}')
+
+    def change(self, command):
+        state = self.read() if command in ('enable', 'disable') else self.initialize()
+        active = self.selected(state)
+        if command in ('enable', 'disable'):
+            state.update(automatic=command == 'enable', checked=0)
+            atomic_json(self.file, state)
+            notice(f'Automatic updates {command}d for {self.name}.')
+            return
+        elif command in ('rollback', 'bundled'):
+            target = state['previous'] if command == 'rollback' else BUNDLED
+            if target is None or target == state['active']:
+                if command == 'rollback':
+                    raise UpdateError('No previous release available')
+            else:
+                self.release(target)
+                state.update(active=target, previous=state['active'])
+            state['automatic'] = False
+            notice('Automatic updates paused. Use enable to resume.')
+        elif command in ('apply', 'auto'):
+            now = int(time.time())
+            if command == 'auto' and (not state['automatic'] or 0 <= now - state['checked'] < INTERVAL):
+                return
+            state.update(checked=now, last_error=None)
+            atomic_json(self.file, state)
+            try:
+                self.collect(state)
+                key = self.prepare(active)
+            except UPDATE_ERRORS as error:
+                # GUI launches have no terminal. Leave a diagnostic for status.
+                state['last_error'] = str(error)[-2000:]
+                atomic_json(self.file, state)
+                raise
+            if key is None:
+                return
+            state.update(active=key, previous=active)
+        else:
+            raise UpdateError(f'Unknown update action: {command}')
+        atomic_json(self.file, state)
+        notice(f"Active ComfyUI {self.release(state['active'])['version']} for {self.name}")
+        try:
+            self.collect(state)
+        except OSError as error:
+            notice(f'Cleanup deferred: {error}')
+
+    def prepare(self, active):
+        version = latest_release()
+        current = self.release(active)['version']
+        if not is_upgrade(version, current):
+            notice(f'Already current ({current})')
+            return None
+        database = safe(self.database(active))
+        size = database.stat().st_size if database.exists() else 0
+        if shutil.disk_usage(self.root).free < 2 * 1024**3 + 2 * size:
+            raise UpdateError('Insufficient free space to safely stage the update')
+        key = uuid.uuid4().hex
+        slot = self.slot(key)
+        slot.mkdir(parents=True, mode=0o700)
+        try:
+            (slot / '.managed').touch()
+            install(slot, version, self.packages, self.data, database)
+            self.release(key)
+            return key
+        except BaseException:
+            shutil.rmtree(slot, ignore_errors=True)
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        'Use menu for interactive controls, status for local details, check to query GitHub '
+        'without installing, or apply to update once. Automatic updates are off by default. '
+        'Use enable or disable to change this profile.'))
+    parser.add_argument('--profile', default=os.environ.get('COMFYUI_FLATPAK_PROFILE', 'default'))
+    parser.add_argument('command', choices=['menu', 'status', 'check', 'apply', 'rollback', 'bundled',
+                                             'enable', 'disable', 'auto', 'init', 'path'], nargs='?', default='status')
+    args = parser.parse_args()
+    try:
+        Profile(args.profile).run(args.command)
+    except KeyboardInterrupt:
+        notice('Cancelled.')
+        return 130
+    except BlockingIOError:
+        if args.command != 'auto':
+            notice('Stop this profile before updating it.')
+            return 1
+    except UPDATE_ERRORS as error:
+        notice(f'Update command failed: {error}')
+        if args.command == 'path':
+            notice('Using the bundled version and its original database.')
+            return 0
+        if args.command != 'auto':
+            return 1
+        notice('Continuing with the last usable version.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
